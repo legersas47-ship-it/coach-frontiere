@@ -796,11 +796,11 @@ if (typeof module !== 'undefined') module.exports = Engine;
       <div class="bcol">${crown}<span class="badge ${b[1]}">${b[0]}</span></div></header>
       <p class="sum">${summary}</p>
       ${speedLine(r)}
-      <h3>Ta meilleure attaque</h3><ul class="ml-list">${mineLine}</ul>
-      <h3>Son attaque la plus forte</h3><ul class="ml-list">${thLine}</ul>
-      <button class="mini more" data-act="toggleOpen" data-i="${x.i}" aria-expanded="${open}">${open ? 'Masquer' : 'Voir toutes les attaques'}</button>
+      <button class="mini more" data-act="toggleOpen" data-i="${x.i}" aria-expanded="${open}">${open ? 'Masquer les attaques' : 'Voir toutes les attaques'}</button>
       ${open ? `<h3>Tes attaques</h3><ul class="ml-list">${allMine.map(a => moveLine(a, 'me')).join('')}</ul>
-      <h3>Ses attaques possibles</h3><ul class="ml-list">${allTheirs.map(a => moveLine(a, 'them')).join('')}</ul>` : ''}</article>`;
+      <h3>Ses attaques possibles</h3><ul class="ml-list">${allTheirs.map(a => moveLine(a, 'them')).join('')}</ul>`
+      : `<h3>Ta meilleure attaque</h3><ul class="ml-list">${mineLine}</ul>
+      <h3>Son attaque la plus forte</h3><ul class="ml-list">${thLine}</ul>`}</article>`;
   }
   function possibilities(o, sets) {
     const rows = sets.map(s => {
@@ -878,12 +878,14 @@ if (typeof module !== 'undefined') module.exports = Engine;
       <button class="mini danger" data-act="resetTeam">Remettre l’équipe d’origine (Latios, Métalosse, Laggron)</button><button class="btn" data-act="closeModal">Terminé</button>`;
   }
   function trainerModal() {
-    return sheetHead('Quel dresseur ?') + `<p class="hint">Écris son nom ou sa classe. Je ne garde alors que les Pokémon qu’il peut avoir.</p><label class="search"><span class="vh">Nom du dresseur</span><input id="tq" type="search" placeholder="Ex. Brady, Gentleman…" autocomplete="off"></label><ul id="tlist" class="plist"></ul>`;
+    return sheetHead('Quel dresseur ?') + `<p class="hint">Écris son nom, sa classe, ou les Pokémon qu’il a sortis (ex. « ronflex galopa »). Je ne garde alors que les Pokémon qu’il peut avoir.</p><label class="search"><span class="vh">Nom du dresseur</span><input id="tq" type="search" placeholder="Nom, classe ou Pokémon…" autocomplete="off"></label><ul id="tlist" class="plist"></ul>`;
   }
+  const _tmCache = {};
+  function trainerMons(t) { if (_tmCache[t.n]) return _tmCache[t.n]; const sp = new Set(t.pool.map(i => D.SETS[i].sp)); t.unk.forEach(u => sp.add(u)); return _tmCache[t.n] = [...sp].map(n => norm(FR(n)) + ' ' + norm(n)).join(' '); }
   function fillTrainers() {
     const q = norm(($('#tq') || {}).value || ''); const ul = $('#tlist'); if (!ul) return;
     const qs = String(($('#tq') || {}).value || '').split(/\s+/).map(norm).filter(Boolean);
-    let L = D.TR.filter(t => { const hay = norm(t.name + ' ' + t.cls + ' ' + clsFr(t.cls)); return qs.every(w => hay.includes(w)); });
+    let L = D.TR.filter(t => { const hay = norm(t.name + ' ' + t.cls + ' ' + clsFr(t.cls)) + ' ' + trainerMons(t); return qs.every(w => hay.includes(w)); });
     const tot = L.length; L = L.slice(0, 60);
     ul.innerHTML = (L.map(t => `<li><button class="prow" data-act="setTrainer" data-n="${t.n}"><b>${esc(t.name)}</b><span class="muted">${esc(clsFr(t.cls))} · n°${t.n}</span></button></li>`).join('') || '<li class="empty">Aucun dresseur trouvé.</li>') + (tot > 60 ? `<li class="muted small pad">Écris plus de lettres pour voir les ${tot - 60} autres.</li>` : '');
   }
