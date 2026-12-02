@@ -197,6 +197,10 @@ main { max-width: 680px; margin: 0 auto; padding: 14px 14px calc(96px + env(safe
 .ib svg { display: block; width: 24px; height: 24px; margin: 0; }
 html, body { overflow-x: hidden; max-width: 100%; }
 
+.fx{margin-left:auto;font-size:13px}
+.ml.st{flex-wrap:wrap;gap:6px}
+.stgbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--pill);border:2px solid var(--line);border-radius:12px;padding:6px 10px;font-size:14px}
+
 </style>
 </head>
 <body>
@@ -310,6 +314,8 @@ const Engine = (function () {
     return m;
   }
   function isPhys(t) { return PHYS.has(t); }
+  function stg(v, n) { n = n || 0; return n >= 0 ? Math.floor(v * (2 + n) / 2) : Math.floor(v * 2 / (2 - n)); }
+  function spd(m) { return stg(m.st[5], m.stg && m.stg[5]); }
   function tagOf(name) { return TAGS[norm(name)] || ['✨', 'Attaque de statut']; }
   function priorityOf(name) { return PRIORITY[norm(name)] || 0; }
 
@@ -375,6 +381,7 @@ const Engine = (function () {
     if (ITEM_TYPE[att.item] === type) A = Math.floor(A * 110 / 100);
     if (dAb === 'Thick Fat' && (type === 'Fire' || type === 'Ice')) A = Math.floor(A / 2);
     if (def.item === 'Metal Powder' && def.sp === 'Ditto' && phys) Df *= 2;
+    A = stg(A, att.stg && att.stg[phys ? 1 : 3]); Df = stg(Df, def.stg && def.stg[phys ? 2 : 4]);
     if (nm === 'explosion' || nm === 'selfdestruct') Df = Math.max(1, Math.floor(Df / 2));
     Df = Math.max(1, Df);
     let base = Math.floor(Math.floor(Math.floor(2 * att.level / 5 + 2) * pw * A / Df) / 50);
@@ -446,7 +453,7 @@ const Engine = (function () {
   }
 
   return { init, NATURES, NAT_FR, STAT_FR, TYPES, TYPE_FR, PHYS, ITEM_TYPE, stats, mon, typeMul, calc, one, weaknesses,
-    hitsToKO, tagOf, priorityOf, norm, isPhys };
+    hitsToKO, tagOf, priorityOf, norm, isPhys, stg, spd };
 })();
 if (typeof module !== 'undefined') module.exports = Engine;
 
@@ -515,6 +522,19 @@ if (typeof module !== 'undefined') module.exports = Engine;
     'Gentleman': 'Gentleman', 'Cooltrainer': 'Topdresseur', 'PKMN Ranger': 'Ranger', 'Dragon Tamer': 'Tamer de dragons' };
   const clsFr = c => { const b = c.replace(/ ?\(.*\)$/, ''); const m = (c.match(/\((.*)\)/) || [])[1] || ''; const g = /F/.test(m) ? ' (F)' : /M/.test(m) ? ' (H)' : ''; return (CLASS_FR[b] || CLASS_FR[c] || b) + (/\b(runner|swimmer|biker)\b/.test(m) ? '' : g); };
 
+
+  /* attaques qui changent les stats : [côté, [PV, Att, Déf, AttSpé, DéfSpé, Vit]] */
+  const STAT_FX = (() => { const o = {}; const add = (side, d, names) => names.split('|').forEach(n => o[E.norm(n)] = { side, d });
+    add('me', [0, 2, 0, 0, 0, 0], 'Swords Dance'); add('me', [0, 0, 0, 1, 1, 0], 'Calm Mind'); add('me', [0, 1, 1, 0, 0, 0], 'Bulk Up');
+    add('me', [0, 1, 0, 0, 0, 1], 'Dragon Dance'); add('me', [0, 0, 0, 0, 0, 2], 'Agility'); add('me', [0, 0, 0, 0, 2, 0], 'Amnesia');
+    add('me', [0, 0, 2, 0, 0, 0], 'Iron Defense|Barrier|Acid Armor'); add('me', [0, 0, 1, 0, 0, 0], 'Harden|Defense Curl|Withdraw');
+    add('me', [0, 0, 0, 1, 0, 0], 'Growth'); add('me', [0, 1, 0, 0, 0, 0], 'Meditate|Sharpen'); add('me', [0, 0, 1, 0, 1, 0], 'Cosmic Power');
+    add('opp', [0, -1, 0, 0, 0, 0], 'Growl'); add('opp', [0, 0, -1, 0, 0, 0], 'Leer|Tail Whip'); add('opp', [0, 0, -2, 0, 0, 0], 'Screech');
+    add('opp', [0, -2, 0, 0, 0, 0], 'Charm'); add('opp', [0, 0, 0, 0, -2, 0], 'Fake Tears|Metal Sound'); add('opp', [0, 0, 0, 0, 0, -2], 'Scary Face|Cotton Spore');
+    add('opp', [0, 0, 0, 0, 0, -1], 'String Shot'); return o; })();
+  const STG_SHORT = ['PV', 'Att', 'Déf', 'Att.Spé', 'Déf.Spé', 'Vit'];
+  const stgTxt = a => a ? a.map((v, i) => v ? STG_SHORT[i] + ' ' + (v > 0 ? '+' : '−') + Math.abs(v) : '').filter(Boolean).join(', ') : '';
+  S.stg = { me: {} };
   /* ---------- logique de combat ---------- */
   function allSets(o) {
     if (o.boss != null) return [D.BOSS[o.boss]];
@@ -542,7 +562,7 @@ if (typeof module !== 'undefined') module.exports = Engine;
   function evaluate(t, o) {
     let sets = cands(o); if (!sets.length) sets = allSets(o);
     const N = sets.length;
-    const me = myMon(t);
+    const me = myMon(t); me.stg = S.stg.me[S.team.indexOf(t)] || null;
     const moves = t.moves.filter(Boolean).map(n => ({ name: n, type: n === 'Hidden Power' ? (t.hp || 'Dark') : undefined }));
     const out = { me, N, mine: [], theirs: [], speed: null, score: 0, verdict: 'mid', unknown: false, notes: [], tMe: null, tThem: null };
     const opp0 = { types: D.SP[o.sp].t };
@@ -561,8 +581,8 @@ if (typeof module !== 'undefined') module.exports = Engine;
     const oppSpeeds = []; let wins = 0, tieN = 0, fast = 0, sumBestMe = 0, sumBestTh = 0, clawSets = 0;
     const abVars = (s) => o.clues.ab ? [o.clues.ab] : (s.ab && s.ab.length ? s.ab : [null]);
     sets.forEach(s => {
-      const opp = oppMon(s); const av = abVars(s);
-      oppSpeeds.push(opp.st[5]);
+      const opp = oppMon(s); opp.stg = o.stg || null; const av = abVars(s);
+      oppSpeeds.push(E.spd(opp));
       if (s.it === 'Quick Claw') clawSets++;
       let bestMe = 0, bestTh = 0;
       moves.forEach(mv => {
@@ -588,7 +608,7 @@ if (typeof module !== 'undefined') module.exports = Engine;
           bestTh = Math.max(bestTh, (lo + hi) / 2 * accOf(n));
         } else if (r.kind === 'ko') { a.kind = 'ko'; a.eff = r.eff; }
       });
-      const sp = me.st[5], os = opp.st[5];
+      const sp = E.spd(me), os = E.spd(opp);
       const first = sp > os; if (sp === os) tieN++; if (first) fast++;
       const tMe = bestMe > 0 ? Math.ceil(100 / bestMe - 1e-9) : Infinity;
       const tTh = bestTh > 0 ? Math.ceil(100 / bestTh - 1e-9) : Infinity;
@@ -605,7 +625,7 @@ if (typeof module !== 'undefined') module.exports = Engine;
     out.mine = Object.values(mineAgg).map(a => { a.avg = a.n ? a.sum / a.n : 0; if (a.lo > 1e8) a.lo = 0; return a; });
     out.theirs = Object.values(theirAgg).map(a => { a.avg = a.n ? a.sum / a.n : 0; if (a.lo > 1e8) a.lo = 0; a.chance = a.sets / N; return a; });
     const mn = Math.min(...oppSpeeds), mx = Math.max(...oppSpeeds);
-    out.speed = { mine: me.st[5], min: mn, max: mx, fast, tie: tieN, N,
+    out.speed = { mine: E.spd(me), min: mn, max: mx, fast, tie: tieN, N,
       kind: fast === N ? 'me' : (fast === 0 && tieN === 0) ? 'them' : (fast === 0 && tieN === N ? 'tie' : 'mix') };
     out.claw = clawSets;
     return out;
@@ -751,9 +771,13 @@ if (typeof module !== 'undefined') module.exports = Engine;
     const a = Math.max(0, Math.min(100, lo)), b = Math.max(a, Math.min(100, hi));
     return `<div class="bar" role="img" aria-label="${rng(lo, hi)}"><i class="lo" style="width:${a}%"></i><i class="hi" style="left:${a}%;width:${b - a}%"></i></div>`;
   }
-  function moveLine(a, who) {
+  function moveLine(a, who, ti) {
     const tag = E.tagOf(a.name);
-    if (a.kind === 'status') return `<li class="ml st"><span class="mn">${tchip(a.type || 'Normal')}<b>${esc(frMove(a.name))}</b></span><span class="muted">${tag[0]} ${tag[1]}</span></li>`;
+    if (a.kind === 'status') {
+      const fx = who === 'me' && STAT_FX[E.norm(a.name)];
+      const btn = fx ? `<button class="mini fx" data-act="stg" data-i="${ti}" data-m="${esc(a.name)}">Appliquer ${esc(stgTxt(fx.d))}${fx.side === 'opp' ? ' à lui' : ''}</button>` : '';
+      return `<li class="ml st"><span class="mn">${tchip(a.type || 'Normal')}<b>${esc(frMove(a.name))}</b></span><span class="muted">${tag[0]} ${tag[1]}</span>${btn}</li>`;
+    }
     if (a.kind === 'ko') return `<li class="ml"><span class="mn">${tchip(a.type)}<b>${esc(frMove(a.name))}</b></span><span class="muted">KO direct, mais ${Math.round(accOf(a.name) * 100)} % de réussite</span></li>`;
     if (a.hi === 0 && a.n) {
       return `<li class="ml zero"><span class="mn">${tchip(a.type)}<b>${esc(frMove(a.name))}</b></span><span class="muted">Sans effet</span></li>`;
@@ -773,6 +797,10 @@ if (typeof module !== 'undefined') module.exports = Engine;
     if (s.kind === 'them') return `<div class="spd them"><b>Il attaque en premier</b><span>Ta vitesse ${s.mine} contre ${s.min === s.max ? s.min : s.min + ' à ' + s.max}</span></div>`;
     if (s.kind === 'tie') return `<div class="spd mix"><b>Même vitesse</b><span>Le premier est tiré au sort</span></div>`;
     return `<div class="spd mix"><b>Ça dépend de son set</b><span>Tu es plus rapide dans ${s.fast} cas sur ${s.N}</span></div>`;
+  }
+  function stgBar(ti, o) {
+    const m = stgTxt(S.stg.me[ti]), h = stgTxt(o.stg); if (!m && !h) return '';
+    return `<div class="stgbar"><span>${m ? 'Toi : <b>' + esc(m) + '</b>' : ''}${m && h ? ' · ' : ''}${h ? 'Lui : <b>' + esc(h) + '</b>' : ''}</span><button class="mini ghost" data-act="clearStg" data-i="${ti}">Effacer</button></div>`;
   }
   function vcard(x, k, o) {
     const { t, r } = x;
@@ -796,8 +824,9 @@ if (typeof module !== 'undefined') module.exports = Engine;
       <div class="bcol">${crown}<span class="badge ${b[1]}">${b[0]}</span></div></header>
       <p class="sum">${summary}</p>
       ${speedLine(r)}
+      ${stgBar(x.i, o)}
       <button class="mini more" data-act="toggleOpen" data-i="${x.i}" aria-expanded="${open}">${open ? 'Masquer les attaques' : 'Voir toutes les attaques'}</button>
-      ${open ? `<h3>Tes attaques</h3><ul class="ml-list">${allMine.map(a => moveLine(a, 'me')).join('')}</ul>
+      ${open ? `<h3>Tes attaques</h3><ul class="ml-list">${allMine.map(a => moveLine(a, 'me', x.i)).join('')}</ul>
       <h3>Ses attaques possibles</h3><ul class="ml-list">${allTheirs.map(a => moveLine(a, 'them')).join('')}</ul>`
       : `<h3>Ta meilleure attaque</h3><ul class="ml-list">${mineLine}</ul>
       <h3>Son attaque la plus forte</h3><ul class="ml-list">${thLine}</ul>`}</article>`;
@@ -961,7 +990,7 @@ if (typeof module !== 'undefined') module.exports = Engine;
     addOpp() { S.picking = true; S.replace = false; S.q = ''; render(); },
     changeOpp() { S.picking = true; S.replace = true; S.q = ''; render(); },
     cancelPick() { S.picking = false; render(); },
-    newFight() { S.opps = []; S.cur = 0; S.trainer = null; S.picking = false; S.q = ''; S.tf = null; S.open = {}; render(); window.scrollTo(0, 0); },
+    newFight() { S.stg = { me: {} }; S.opps = []; S.cur = 0; S.trainer = null; S.picking = false; S.q = ''; S.tf = null; S.open = {}; render(); window.scrollTo(0, 0); },
     clearTrainer() { S.trainer = null; render(); },
     setTrainer(el) { S.trainer = D.TR.find(t => t.n === +el.dataset.n); S.modal = null; render(); },
     clue(el) {
@@ -971,6 +1000,10 @@ if (typeof module !== 'undefined') module.exports = Engine;
       const y = window.scrollY; render(); window.scrollTo(0, y);
     },
     clearClues() { S.opps[S.cur].clues = { mv: [], item: '', ab: '' }; render(); },
+    stg(el) { const fx = STAT_FX[E.norm(el.dataset.m)]; if (!fx) return; const o = S.opps[S.cur], i = el.dataset.i;
+      const tgt = fx.side === 'me' ? (S.stg.me[i] = S.stg.me[i] || [0, 0, 0, 0, 0, 0]) : (o.stg = o.stg || [0, 0, 0, 0, 0, 0]);
+      fx.d.forEach((v, k) => { tgt[k] = Math.max(-6, Math.min(6, tgt[k] + v)); }); const y = window.scrollY; render(); window.scrollTo(0, y); },
+    clearStg(el) { S.stg.me[el.dataset.i] = null; S.opps[S.cur].stg = null; const y = window.scrollY; render(); window.scrollTo(0, y); },
     toggleOpen(el) { const i = el.dataset.i; S.open[i] = !S.open[i]; const y = window.scrollY; render(); window.scrollTo(0, y); },
     toggleSets() { S.showSets = !S.showSets; const y = window.scrollY; render(); window.scrollTo(0, y); },
     boss(el) { S.bossHead = el.dataset.v; render(); },
