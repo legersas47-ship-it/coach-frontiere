@@ -882,7 +882,8 @@ if (typeof module !== 'undefined') module.exports = Engine;
   }
   function fillTrainers() {
     const q = norm(($('#tq') || {}).value || ''); const ul = $('#tlist'); if (!ul) return;
-    let L = D.TR.filter(t => !q || norm(t.name).includes(q) || norm(t.cls).includes(q) || norm(clsFr(t.cls)).includes(q));
+    const qs = String(($('#tq') || {}).value || '').split(/\s+/).map(norm).filter(Boolean);
+    let L = D.TR.filter(t => { const hay = norm(t.name + ' ' + t.cls + ' ' + clsFr(t.cls)); return qs.every(w => hay.includes(w)); });
     const tot = L.length; L = L.slice(0, 60);
     ul.innerHTML = (L.map(t => `<li><button class="prow" data-act="setTrainer" data-n="${t.n}"><b>${esc(t.name)}</b><span class="muted">${esc(clsFr(t.cls))} · n°${t.n}</span></button></li>`).join('') || '<li class="empty">Aucun dresseur trouvé.</li>') + (tot > 60 ? `<li class="muted small pad">Écris plus de lettres pour voir les ${tot - 60} autres.</li>` : '');
   }
