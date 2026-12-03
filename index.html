@@ -682,53 +682,62 @@ if (typeof module !== 'undefined') module.exports = Engine;
   /* --- et après ? : prédiction du prochain Pokémon (règle du jeu : GetMostSuitableMonToSwitchInto) --- */
   S.nx = { me: null };
   function nextCard() {
-    const tr = S.trainer; if (!tr || !tr.pool.length || !S.opps.length) return '';
+    if (!S.opps.length || S.opps.some(x => x.boss != null)) return '';
     const mine = S.team.map((t, i) => ({ t, i })).filter(x => x.t.sp && x.t.moves.some(Boolean));
     if (!mine.length) return '';
+    // dresseurs possibles : celui choisi, ou tous ceux qui peuvent avoir les Pokémon déjà vus
+    const fits = t => S.opps.every(o => t.pool.some(i => { const z = D.SETS[i], c = o.clues; return z.sp === o.sp && c.mv.every(m => z.mv.includes(m)) && (!c.item || z.it === c.item) && (!c.ab || z.ab.includes(c.ab)); }));
+    const trs = S.trainer ? (S.trainer.pool.length ? [S.trainer] : []) : D.TR.filter(t => t.pool.length && fits(t));
+    if (!trs.length) return '';
     const seenSp = new Set(S.opps.map(x => x.sp)), seenIt = new Set();
     S.opps.forEach(x => { const c = cands(x); const its = new Set(c.map(z => z.it)); if (c.length && its.size === 1 && c[0].it) seenIt.add(c[0].it); });
-    const pool = tr.pool.map(i => D.SETS[i]).filter(z => !seenSp.has(z.sp) && !(z.it && seenIt.has(z.it)));
-    const M = pool.length; if (!M) return '';
-    const ai = S.opps.length === 1;           // 2 Pokémon restants : l'IA choisit ; sinon il ne reste que le dernier
+    const ai = S.opps.length === 1;
     let idx = S.nx.me; if (idx == null || !mine.some(x => x.i === idx)) { const L0 = ranked(S.opps[S.cur]); idx = L0[0] ? L0[0].i : mine[0].i; }
     const me = myMon(S.team[idx]); const lev = me.ability === 'Levitate';
     const ctx = { weather: S.set.weather, screen: S.set.myScreen };
-    const info = pool.map(z => {
-      const ty = D.SP[z.sp].t, my = me.types.length > 1 ? me.types : [me.types[0], me.types[0]];
-      const td = E.typeMul(my[0], ty) * E.typeMul(my[1], ty);
-      let se = false, dmg = 0; const opp = oppMon(z);
+    const cache = {};
+    const infoOf = i => cache[i] || (cache[i] = (() => { const z = D.SETS[i]; const ty = D.SP[z.sp].t, my = me.types.length > 1 ? me.types : [me.types[0], me.types[0]];
+      const td = E.typeMul(my[0], ty) * E.typeMul(my[1], ty); let se = false, dmg = 0; const opp = oppMon(z);
       z.mv.forEach((n, k) => { if (!n) return; const m = D.MOVES[n]; if (!m) return;
         const type = n === 'Hidden Power' ? z.mt[k] : m.t; const hasPw = m.pw === 'KO' || (typeof m.pw === 'number' && m.pw > 0);
         if (hasPw && E.typeMul(type, me.types) > 1 && !(lev && type === 'Ground')) se = true;
         if (typeof m.pw === 'number' && m.pw > 1) { const r = E.calc(opp, me, { name: n, type: n === 'Hidden Power' ? z.mt[k] : undefined }, ctx, z.ab && z.ab.length ? z.ab : [null], [me.ability || null]); if (r && r.kind === 'dmg') dmg = Math.max(dmg, r.max); } });
-      return { z, td, se, dmg };
-    });
-    const pa = (a, b) => {                      // probabilité que a soit choisi plutôt que b
-      const fb = () => a.dmg > b.dmg ? 1 : a.dmg < b.dmg ? 0 : 0.5;
+      return { i, z, td, se, dmg }; })());
+    const pa = (a, b) => { const fb = () => a.dmg > b.dmg ? 1 : a.dmg < b.dmg ? 0 : 0.5;
       const go = rem => { if (!rem.length) return fb(); const mx = Math.max(...rem.map(r => r.td)); if (mx <= 0) return fb();
-        const best = rem.filter(r => r.td === mx); let p = 0;
-        best.forEach(r => { if (r.se) p += (r === a ? 1 : 0); else p += go(rem.filter(q => q !== r)); }); return p / best.length; };
-      return go([a, b]);
-    };
-    const P = new Array(M).fill(0); let tot = 0;
-    if (ai && M > 1) {
-      for (let i = 0; i < M; i++) for (let j = i + 1; j < M; j++) {
-        if (info[i].z.sp === info[j].z.sp || (info[i].z.it && info[i].z.it === info[j].z.it)) continue;
-        const p = pa(info[i], info[j]); P[i] += p; P[j] += 1 - p; tot++; }
-    }
-    if (!tot) { P.fill(1); tot = M; }
+        const best = rem.filter(r => r.td === mx); let p = 0; best.forEach(r => { if (r.se) p += (r === a ? 1 : 0); else p += go(rem.filter(q => q !== r)); }); return p / best.length; };
+      return go([a, b]); };
+    const byPool = {};       // dédoublonne les dresseurs qui ont la même liste
+    trs.forEach(t => { const k = t.pool.join(','); (byPool[k] = byPool[k] || { t, n: 0 }).n++; });
+    const agg = {}; let W = 0, Mmax = 0;
+    Object.values(byPool).forEach(({ t, n }) => {
+      const all = t.pool.map(i => D.SETS[i]);
+      const first = S.opps.reduce((p, o) => p * all.filter(z => z.sp === o.sp).length / all.length, 1);
+      const pool = t.pool.filter(i => { const z = D.SETS[i]; return !seenSp.has(z.sp) && !(z.it && seenIt.has(z.it)); });
+      const M = pool.length; if (!M) return; Mmax = Math.max(Mmax, M);
+      const P = new Array(M).fill(0); let tot = 0;
+      if (ai && M > 1) for (let i = 0; i < M; i++) for (let j = i + 1; j < M; j++) {
+        const A = infoOf(pool[i]), B = infoOf(pool[j]);
+        if (A.z.sp === B.z.sp || (A.z.it && A.z.it === B.z.it)) continue;
+        const p = pa(A, B); P[i] += p; P[j] += 1 - p; tot++; }
+      if (!tot) { P.fill(1); tot = M; }
+      const w = n * first; W += w;
+      pool.forEach((si, k) => { agg[si] = (agg[si] || 0) + w * P[k] / tot; });
+    });
+    if (!W) return '';
     const bySp = {};
-    info.forEach((r, k) => { const e = bySp[r.z.sp] || (bySp[r.z.sp] = { sp: r.z.sp, p: 0, sets: [] }); e.p += P[k] / tot; e.sets.push({ r, p: P[k] / tot }); });
+    Object.entries(agg).forEach(([si, p]) => { const z = D.SETS[si]; const e = bySp[z.sp] || (bySp[z.sp] = { sp: z.sp, p: 0, sets: [] }); e.p += p / W; e.sets.push({ z, p }); });
     const top = Object.values(bySp).sort((x, y) => y.p - x.p).slice(0, 6);
     const pct = x => (x * 100 < 10 ? (x * 100).toFixed(1).replace('.', ',') : Math.round(x * 100)) + ' %';
-    const line = e => { const bs = e.sets.sort((x, y) => y.p - x.p)[0].r.z; const L = ranked({ sp: bs.sp, boss: null, clues: { mv: bs.mv.filter(Boolean), item: bs.it || '', ab: '' } }); const best = L[0];
+    const line = e => { const bs = e.sets.sort((x, y) => y.p - x.p)[0].z; const L = ranked({ sp: bs.sp, boss: null, clues: { mv: bs.mv.filter(Boolean), item: bs.it || '', ab: '' } }); const best = L[0];
       return `<li class="nx"><span class="nxl">${spr(e.sp)}<span><b>${esc(FR(e.sp))}</b><small class="muted">${e.sets.length > 1 ? e.sets.length + ' sets possibles' : esc(bs.it ? frItem(bs.it) : 'Sans objet')}</small></span></span>
       <span class="nxr"><b class="nxp">${pct(e.p)}</b><span class="badge ${BADGE[best && !best.r.unknown ? best.r.verdict : 'mid'][1]}">${best ? esc(FR(best.t.sp)) : '—'}</span></span></li>`; };
     const names = [...new Set(S.opps.map(x => FR(x.sp)))].join(', ');
     const chips = mine.map(x => `<button class="chip ${x.i === idx ? 'on' : ''}" aria-pressed="${x.i === idx}" data-act="nxMe" data-i="${x.i}">${spr(x.t.sp)}${esc(FR(x.t.sp))}</button>`).join('');
+    const who = S.trainer ? `${esc(S.trainer.name)} a déjà montré ${esc(names)}.` : `Dresseur inconnu : <b>${trs.length} dresseur${trs.length > 1 ? 's' : ''} possible${trs.length > 1 ? 's' : ''}</b> avec ${esc(names)}. Plus tu vois de Pokémon, plus la liste se réduit.`;
     const why = ai ? 'Quand son Pokémon tombe, le jeu envoie celui qui craint le plus le tien, à condition qu’il ait une attaque efficace contre lui. Je calcule avec cette règle.' : 'Il ne lui reste plus qu’un Pokémon : il est tiré au hasard parmi ceux possibles.';
-    return `<section class="card"><div class="ttl"><h2>Et après&nbsp;?</h2><span class="pill big">${M} sets possibles</span></div>
-      <p class="hint">${esc(tr.name)} a déjà montré ${esc(names)}. ${why}</p>
+    return `<section class="card"><div class="ttl"><h2>Et après&nbsp;?</h2><span class="pill big">${S.trainer ? Mmax + ' sets possibles' : trs.length + ' dresseur' + (trs.length > 1 ? 's' : '')}</span></div>
+      <p class="hint">${who} ${why}</p>
       ${ai ? `<h3>Ton Pokémon en jeu</h3><div class="chips wrap">${chips}</div>` : ''}
       <h3>Le prochain, en pourcentage</h3><ul class="ml-list nxl-list">${top.map(line).join('')}</ul>
       <p class="muted small">Le badge donne ton meilleur Pokémon contre lui. L’ordre exact en cas d’égalité n’est pas connu : je le compte à parts égales.</p></section>`;
