@@ -201,6 +201,8 @@ html, body { overflow-x: hidden; max-width: 100%; }
 .ml.st{flex-wrap:wrap;gap:6px}
 .stgbar{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--pill);border:2px solid var(--line);border-radius:12px;padding:6px 10px;font-size:14px}
 
+.nxp{font-size:20px;font-family:var(--f-d)}
+
 </style>
 </head>
 <body>
@@ -677,30 +679,59 @@ if (typeof module !== 'undefined') module.exports = Engine;
   }
   /* --- vue combat --- */
 
-  /* --- et après ? : prochains Pokémon possibles du dresseur --- */
+  /* --- et après ? : prédiction du prochain Pokémon (règle du jeu : GetMostSuitableMonToSwitchInto) --- */
+  S.nx = { me: null };
   function nextCard() {
     const tr = S.trainer; if (!tr || !tr.pool.length || !S.opps.length) return '';
-    if (!S.team.some(t => t.sp && t.moves.some(Boolean))) return '';
+    const mine = S.team.map((t, i) => ({ t, i })).filter(x => x.t.sp && x.t.moves.some(Boolean));
+    if (!mine.length) return '';
     const seenSp = new Set(S.opps.map(x => x.sp)), seenIt = new Set();
     S.opps.forEach(x => { const c = cands(x); const its = new Set(c.map(z => z.it)); if (c.length && its.size === 1 && c[0].it) seenIt.add(c[0].it); });
     const pool = tr.pool.map(i => D.SETS[i]).filter(z => !seenSp.has(z.sp) && !(z.it && seenIt.has(z.it)));
     const M = pool.length; if (!M) return '';
-    const rows = pool.map(z => {
-      const po = { sp: z.sp, boss: null, clues: { mv: z.mv.filter(Boolean), item: z.it || '', ab: '' } };
-      const L = ranked(po); const best = L[0];
-      const wp = best ? (best.r.unknown ? 0.5 : best.r.winP) : 0.5;
-      return { z, best, wp, threat: 1 - wp };
+    const ai = S.opps.length === 1;           // 2 Pokémon restants : l'IA choisit ; sinon il ne reste que le dernier
+    let idx = S.nx.me; if (idx == null || !mine.some(x => x.i === idx)) { const L0 = ranked(S.opps[S.cur]); idx = L0[0] ? L0[0].i : mine[0].i; }
+    const me = myMon(S.team[idx]); const lev = me.ability === 'Levitate';
+    const ctx = { weather: S.set.weather, screen: S.set.myScreen };
+    const info = pool.map(z => {
+      const ty = D.SP[z.sp].t, my = me.types.length > 1 ? me.types : [me.types[0], me.types[0]];
+      const td = E.typeMul(my[0], ty) * E.typeMul(my[1], ty);
+      let se = false, dmg = 0; const opp = oppMon(z);
+      z.mv.forEach((n, k) => { if (!n) return; const m = D.MOVES[n]; if (!m) return;
+        const type = n === 'Hidden Power' ? z.mt[k] : m.t; const hasPw = m.pw === 'KO' || (typeof m.pw === 'number' && m.pw > 0);
+        if (hasPw && E.typeMul(type, me.types) > 1 && !(lev && type === 'Ground')) se = true;
+        if (typeof m.pw === 'number' && m.pw > 1) { const r = E.calc(opp, me, { name: n, type: n === 'Hidden Power' ? z.mt[k] : undefined }, ctx, z.ab && z.ab.length ? z.ab : [null], [me.ability || null]); if (r && r.kind === 'dmg') dmg = Math.max(dmg, r.max); } });
+      return { z, td, se, dmg };
     });
-    const pBad = rows.filter(r => r.wp < 0.4).length / M;
-    const top = [...rows].sort((a, b) => b.threat - a.threat).slice(0, 5);
+    const pa = (a, b) => {                      // probabilité que a soit choisi plutôt que b
+      const fb = () => a.dmg > b.dmg ? 1 : a.dmg < b.dmg ? 0 : 0.5;
+      const go = rem => { if (!rem.length) return fb(); const mx = Math.max(...rem.map(r => r.td)); if (mx <= 0) return fb();
+        const best = rem.filter(r => r.td === mx); let p = 0;
+        best.forEach(r => { if (r.se) p += (r === a ? 1 : 0); else p += go(rem.filter(q => q !== r)); }); return p / best.length; };
+      return go([a, b]);
+    };
+    const P = new Array(M).fill(0); let tot = 0;
+    if (ai && M > 1) {
+      for (let i = 0; i < M; i++) for (let j = i + 1; j < M; j++) {
+        if (info[i].z.sp === info[j].z.sp || (info[i].z.it && info[i].z.it === info[j].z.it)) continue;
+        const p = pa(info[i], info[j]); P[i] += p; P[j] += 1 - p; tot++; }
+    }
+    if (!tot) { P.fill(1); tot = M; }
+    const bySp = {};
+    info.forEach((r, k) => { const e = bySp[r.z.sp] || (bySp[r.z.sp] = { sp: r.z.sp, p: 0, sets: [] }); e.p += P[k] / tot; e.sets.push({ r, p: P[k] / tot }); });
+    const top = Object.values(bySp).sort((x, y) => y.p - x.p).slice(0, 6);
     const pct = x => (x * 100 < 10 ? (x * 100).toFixed(1).replace('.', ',') : Math.round(x * 100)) + ' %';
-    const line = r => `<li class="nx"><span class="nxl">${spr(r.z.sp)}<span><b>${esc(FR(r.z.sp))}</b><small class="muted">${esc(r.z.it ? frItem(r.z.it) : 'Sans objet')} · ${r.z.mv.filter(Boolean).map(m => esc(frMove(m))).join(', ')}</small></span></span>
-      <span class="nxr"><span class="badge ${BADGE[r.best && !r.best.r.unknown ? r.best.r.verdict : 'mid'][1]}">${r.best ? esc(FR(r.best.t.sp)) : '—'}</span><small class="muted">${pct(1 / M)} par set</small></span></li>`;
+    const line = e => { const bs = e.sets.sort((x, y) => y.p - x.p)[0].r.z; const L = ranked({ sp: bs.sp, boss: null, clues: { mv: bs.mv.filter(Boolean), item: bs.it || '', ab: '' } }); const best = L[0];
+      return `<li class="nx"><span class="nxl">${spr(e.sp)}<span><b>${esc(FR(e.sp))}</b><small class="muted">${e.sets.length > 1 ? e.sets.length + ' sets possibles' : esc(bs.it ? frItem(bs.it) : 'Sans objet')}</small></span></span>
+      <span class="nxr"><b class="nxp">${pct(e.p)}</b><span class="badge ${BADGE[best && !best.r.unknown ? best.r.verdict : 'mid'][1]}">${best ? esc(FR(best.t.sp)) : '—'}</span></span></li>`; };
     const names = [...new Set(S.opps.map(x => FR(x.sp)))].join(', ');
+    const chips = mine.map(x => `<button class="chip ${x.i === idx ? 'on' : ''}" aria-pressed="${x.i === idx}" data-act="nxMe" data-i="${x.i}">${spr(x.t.sp)}${esc(FR(x.t.sp))}</button>`).join('');
+    const why = ai ? 'Quand son Pokémon tombe, le jeu envoie celui qui craint le plus le tien, à condition qu’il ait une attaque efficace contre lui. Je calcule avec cette règle.' : 'Il ne lui reste plus qu’un Pokémon : il est tiré au hasard parmi ceux possibles.';
     return `<section class="card"><div class="ttl"><h2>Et après&nbsp;?</h2><span class="pill big">${M} sets possibles</span></div>
-      <p class="hint">${esc(tr.name)} a déjà montré ${esc(names)}. Je retire ${S.opps.length > 1 ? 'ces espèces' : 'cette espèce'} et les objets déjà vus. Le jeu tire ensuite au hasard : environ <b>${pct(pBad)}</b> des sets restants posent problème à ton équipe.</p>
-      <h3>Les 5 plus dangereux pour toi</h3><ul class="ml-list nxl-list">${top.map(line).join('')}</ul>
-      <p class="muted small">Le badge indique ton meilleur Pokémon contre chacun. Chaque set a la même chance d’être tiré.</p></section>`;
+      <p class="hint">${esc(tr.name)} a déjà montré ${esc(names)}. ${why}</p>
+      ${ai ? `<h3>Ton Pokémon en jeu</h3><div class="chips wrap">${chips}</div>` : ''}
+      <h3>Le prochain, en pourcentage</h3><ul class="ml-list nxl-list">${top.map(line).join('')}</ul>
+      <p class="muted small">Le badge donne ton meilleur Pokémon contre lui. L’ordre exact en cas d’égalité n’est pas connu : je le compte à parts égales.</p></section>`;
   }
   function fightView() {
     if (!S.opps.length || S.picking) return pickerView();
@@ -1004,6 +1035,7 @@ if (typeof module !== 'undefined') module.exports = Engine;
       const tgt = fx.side === 'me' ? (S.stg.me[i] = S.stg.me[i] || [0, 0, 0, 0, 0, 0]) : (o.stg = o.stg || [0, 0, 0, 0, 0, 0]);
       fx.d.forEach((v, k) => { tgt[k] = Math.max(-6, Math.min(6, tgt[k] + v)); }); const y = window.scrollY; render(); window.scrollTo(0, y); },
     clearStg(el) { S.stg.me[el.dataset.i] = null; S.opps[S.cur].stg = null; const y = window.scrollY; render(); window.scrollTo(0, y); },
+    nxMe(el) { S.nx.me = +el.dataset.i; const y = window.scrollY; render(); window.scrollTo(0, y); },
     toggleOpen(el) { const i = el.dataset.i; S.open[i] = !S.open[i]; const y = window.scrollY; render(); window.scrollTo(0, y); },
     toggleSets() { S.showSets = !S.showSets; const y = window.scrollY; render(); window.scrollTo(0, y); },
     boss(el) { S.bossHead = el.dataset.v; render(); },
