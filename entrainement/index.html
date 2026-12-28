@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entraînement de Kraknoix</title>
+<link rel="apple-touch-icon" href="../apple-touch-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Nunito+Sans:wght@500;700;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:#24150c;--ink:#ffeccb;--pan:#3a2415;--line:#6b4526;--top:#7a2a0c;--acc:#45c3bd;--on:#06211f}
+@media(prefers-color-scheme:light){:root{--bg:#ffdf8c;--ink:#2a1407;--pan:#fff6dc;--line:#d9a441;--top:#c8430f;--acc:#0a6a6f;--on:#fff}}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 17px/1.4 "Nunito Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.n{font-family:"Chakra Petch",ui-monospace,monospace;font-weight:700}
+h1{font-size:32px;line-height:1.05;margin:0}h2{font-size:22px;line-height:1.15;margin:24px 0 8px}p{margin:6px 0}
+.in{max-width:680px;margin:auto;padding:16px}
+header{background:var(--top);color:#fff}
+button,input{font:700 16px/1.2 "Nunito Sans",system-ui,sans-serif;min-height:48px;border-radius:12px;border:2px solid var(--line);background:var(--pan);color:var(--ink);padding:8px 10px;touch-action:manipulation}
+button{cursor:pointer}button:disabled{opacity:.45}button:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.g{display:grid;gap:8px}.c2{grid-template-columns:repeat(2,minmax(0,1fr))}.c3{grid-template-columns:repeat(3,minmax(0,1fr))}
+#stats{margin-top:14px}#stats button{text-align:left;background:#0000002e;border-color:#ffffff55;color:#fff;padding:10px}
+#stats button[aria-pressed=true]{background:#fff;color:#2a1407;border-color:#fff}
+#stats .n{display:block;font-size:28px;line-height:1.1}#stats small{font-size:13px;font-weight:700}
+.bar{display:block;height:8px;border-radius:9px;background:#0000003d;margin-top:7px;overflow:hidden}.bar i{display:block;height:100%;background:#ffc93c;transition:width .2s}
+#stats [aria-pressed=true] .bar{background:#ead9b0}#stats [aria-pressed=true] .bar i{background:#c8430f}
+.sel button{text-align:left}.sel button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on)}
+.sel small{display:block;font-size:14px;font-weight:500;margin-top:3px}
+#vit{margin-top:14px}#ko{width:100%;margin-top:8px;min-height:128px;border-radius:22px;background:var(--top);border-color:var(--top);color:#fff}
+#ko .n{display:block;font-size:42px;line-height:1.05}#ko span+span{display:block;font-size:17px;margin-top:6px}#ko:active{transform:scale(.985)}
+.two{margin-top:8px}.big{font-size:20px;font-weight:800}
+.hint{font-size:15px}
+table{width:100%;border-collapse:collapse}td{padding:9px 0;border-bottom:1px solid var(--line)}td+td{text-align:right;font-size:20px}
+#lv{width:96px;font-size:18px}.row{display:flex;align-items:center;flex-wrap:wrap;margin-top:12px}.row>*{margin:0 10px 6px 0}#lien{width:100%;margin-top:8px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><div class="in"><h1>Entraînement de Kraknoix</h1><p>AVXRI, Rigide. Touche la stat que tu travailles.</p><div class="g c3" id="stats"></div></div></header>
+<main class="in">
+<p class="big" id="todo" role="status">Chargement…</p>
+<button id="ko"><span class="n">+1 K.O.</span><span id="kt"></span></button>
+<div class="g c2 two"><button id="k5">+5 d’un coup</button><button id="un">Annuler le dernier</button></div>
+<p class="hint">Ne compte que les ennemis mis K.O. Une fuite ou une capture ne donne rien.</p>
+<div id="vit"><button id="vb" style="width:100%"></button><p class="hint" id="vh"></p></div>
+<h2>Contre qui ?</h2><div class="g sel" id="foes"></div>
+<h2>Que tient Kraknoix ?</h2><div class="g c2 sel"><button id="m1">Bracelet Macho<small>EV doublés</small></button><button id="m0">Autre chose ou rien<small>EV normaux</small></button></div>
+<h2>Qui met K.O. ?</h2><div class="g c2 sel"><button id="s0">Kraknoix tout seul<small>Toute l’expérience</small></button><button id="s1">Je fais rentrer un autre<small>Mêmes EV, moitié d’expérience</small></button></div>
+<p class="hint" id="sh"></p>
+<h2>Où il en est</h2><table id="tot"></table>
+<div class="row"><label for="lv">Son vrai niveau</label><input id="lv" type="number" inputmode="numeric" min="5" max="100"><button id="ls">Corriger</button></div>
+<h2>Il a battu autre chose ?</h2><p class="hint">Note ici les EV hors plan, sans compter le Bracelet : la page le fait.</p><div class="g c2" id="oth"></div>
+<h2>Changer d’appareil</h2><p class="hint">Chaque appareil garde ses propres compteurs. Envoie-toi ce lien et ouvre-le sur l’autre : il y remplace les compteurs par ceux d’ici.</p><button id="tl" style="width:100%">Créer mon lien</button><input id="lien" readonly hidden aria-label="Lien avec tes compteurs">
+<button id="rz" style="width:100%;margin-top:26px">Tout remettre à zéro</button>
+</main>
+<script>{
+const $=i=>document.getElementById(i),
+S={att:{t:'Attaque',g:252,v:'Protéine'},vit:{t:'Vitesse',g:252,v:'Carbone'},pv:{t:'PV',g:6}},
+// e = EV donnés, x = expérience de base, l = niveau moyen ; données du jeu
+F={poli:{s:'att',t:'Polichombr',e:1,x:97,l:25,w:'Mont Mémoria, intérieur, les 3 premiers niveaux : uniquement lui, niv. 22 à 29'},
+grah:{s:'att',t:'Grahyèna',e:2,x:128,l:27,w:'Route 121, hautes herbes : 20 %'},
+medh:{s:'att',t:'Medhyèna',e:1,x:55,l:26,w:'Route 121, hautes herbes : 20 %'},
+ecra:{s:'att',t:'Écrapince',e:1,x:111,l:30,w:'Super Canne, Routes 102 et 117 : uniquement lui, niv. 20 à 45'},
+nosf:{s:'vit',t:'Nosferalto',e:2,x:171,l:33,w:'En Surf. Route Victoire, dernier sous-sol : uniquement lui. Site Météore : 90 %'},
+magi:{s:'vit',t:'Magicarpe',e:1,x:20,l:8,w:'Canne simple, Route 104 : uniquement lui, niv. 5 à 10, sans danger'},
+zigz:{s:'vit',t:'Zigzaton, Goélise ou Dynavolt',e:1,x:76,l:25,w:'Route 118, hautes herbes : environ 80 %'},
+line:{s:'vit',t:'Linéon ou Élecsprint',e:2,x:148,l:26,w:'Route 118, hautes herbes : 20 %'},
+mari:{s:'pv',t:'Marill',e:2,x:58,l:20,w:'En Surf, Clémenti-Ville : uniquement lui'},
+meta:{s:'pv',t:'Métamorph',e:1,x:61,l:41,w:'Voie du Désert : 50 %'}},
+O={def:'Défense',spa:'Att. Spé.',spd:'Déf. Spé.'},
+need=n=>Math.round(1.2*n**3-15*n*n+100*n-140),level=x=>{let n=5;while(n<100&&need(n+1)<=x)n++;return n},
+fresh=()=>({ev:{att:0,vit:0,pv:0,def:0,spa:0,spd:0},xp:135,ko:0,n:{},macho:true,swap:true,stat:'att',foe:{att:'poli',vit:'nosf',pv:'mari'},hist:[]});
+const DEPART={ev:{att:160,vit:100,pv:0,def:0,spa:0,spd:0},xp:5325,ko:30,n:{poli:30},macho:true,swap:true,stat:'att',foe:{att:'poli',vit:'nosf',pv:'mari'}};
+let D=fresh(),ready=false,note='';
+const sum=()=>Object.values(D.ev).reduce((a,b)=>a+b,0),foe=()=>F[D.foe[D.stat]],gain=f=>f.e*(D.macho?2:1),
+left=(s=D.stat)=>Math.max(0,S[s].g-D.ev[s]);
+function snap(){D.hist.push({ev:{...D.ev},xp:D.xp,ko:D.ko,n:{...D.n}});if(D.hist.length>25)D.hist.shift()}
+// mêmes plafonds que le jeu : 255 par stat, 510 au total
+function add(s,v){v=Math.min(v,255-D.ev[s],510-sum());D.ev[s]+=Math.max(0,v)}
+function kill(k){const f=foe(),id=D.foe[D.stat];snap();for(let i=0;i<k;i++){add(f.s,gain(f));D.xp+=Math.floor(Math.floor(f.x*f.l/7)/(D.swap?2:1));D.ko++;D.n[id]=(D.n[id]||0)+1}
+ if(!left()){const nx=['att','vit','pv'].find(s=>left(s)&&s!=D.stat);if(nx&&sum()<510){note=S[D.stat].t+' terminée ! ';if(D.stat=='pv')note='PV terminés ! ';D.stat=nx}}else note='';save()}
+function save(){draw();$('lien').hidden=true;try{localStorage.setItem('ev-kraknoix-1',JSON.stringify(D));$('sv').textContent='Enregistré ici'}catch(e){$('sv').textContent='Non enregistré'}}
+for(const s in S){const b=document.createElement('button');b.id='st-'+s;b.innerHTML='<small></small><span class="n"></span><small></small><span class="bar"><i></i></span>';b.children[0].textContent=S[s].t;b.children[2].textContent='sur '+S[s].g;b.onclick=()=>{D.stat=s;note='';save()};$('stats').append(b)}
+for(const k in F){const b=document.createElement('button'),w=document.createElement('small');b.id='f-'+k;b.textContent=F[k].t+' : '+F[k].e+' EV';w.textContent=F[k].w;b.append(w);b.onclick=()=>{D.foe[F[k].s]=k;save()};$('foes').append(b)}
+for(const [k,t] of [['att','Attaque'],['vit','Vitesse'],['pv','PV'],...Object.entries(O)])for(const v of [1,2]){const b=document.createElement('button');b.id='o-'+k+v;b.textContent='+'+v+' '+t;b.onclick=()=>{snap();add(k,v*(D.macho?2:1));D.ko++;note='';save()};$('oth').append(b)}
+{const T=$('tot');for(const [i,t] of [['a','EV au total, sur 510'],['b','Ennemis mis K.O.'],['c','Niveau estimé'],['d','EV perdus dans d’autres stats'],['sv','Tes notes']]){const r=T.insertRow();r.insertCell().textContent=t;const c=r.insertCell();c.className='n';c.id=i;c.textContent='…'}}
+$('m1').onclick=()=>{D.macho=true;save()};$('m0').onclick=()=>{D.macho=false;save()};
+$('s1').onclick=()=>{D.swap=true;save()};$('s0').onclick=()=>{D.swap=false;save()};
+$('ko').onclick=()=>kill(1);$('k5').onclick=()=>kill(5);
+$('un').onclick=()=>{const h=D.hist.pop();if(h){Object.assign(D,h);note='Annulé. ';save()}};
+$('vb').onclick=()=>{snap();const s=D.stat;add(s,Math.min(10,100-D.ev[s]));note='';save()};
+$('ls').onclick=()=>{const n=+$('lv').value;if(n>=5&&n<=100){snap();D.xp=need(n);$('lv').value='';save()}};
+$('rz').onclick=()=>{const b=$('rz');if(!b.dataset.y){b.dataset.y=1;b.textContent='Touche encore pour tout effacer';setTimeout(()=>{delete b.dataset.y;b.textContent='Tout remettre à zéro'},4000);return}
+ const p=D;D={...fresh(),macho:p.macho,swap:p.swap};D.hist=[{ev:p.ev,xp:p.xp,ko:p.ko,n:p.n}];note='';delete b.dataset.y;b.textContent='Tout remettre à zéro';save()};
+function draw(){const s=D.stat,f=foe(),g=gain(f),r=left(),T=sum(),q=Math.ceil(r/g),done=['att','vit'].every(x=>!left(x))&&(T>=508||!left('pv')),full=T>=510,lv=level(D.xp);
+ for(const x in S){const b=$('st-'+x);b.setAttribute('aria-pressed',x==s);b.children[1].textContent=D.ev[x];b.querySelector('i').style.width=Math.min(100,D.ev[x]/S[x].g*100)+'%'}
+ for(const k in F){const b=$('f-'+k);b.hidden=F[k].s!=s;b.setAttribute('aria-pressed',D.foe[s]==k)}
+ $('m1').setAttribute('aria-pressed',D.macho);$('m0').setAttribute('aria-pressed',!D.macho);$('s1').setAttribute('aria-pressed',D.swap);$('s0').setAttribute('aria-pressed',!D.swap);
+ $('sh').textContent=D.swap?'Mets Kraknoix en premier, puis remplace-le dès le début du combat. Il gagne les EV tant qu’il est entré et n’est pas K.O.':'Kraknoix doit finir le combat debout pour gagner ses EV.';
+ const vv=S[s].v,ok=vv&&D.ev[s]<100;$('vit').hidden=!ok;
+ if(ok){$('vb').textContent='J’ai donné 1 '+vv+' (+10)';$('vh').textContent='Encore '+Math.ceil((100-D.ev[s])/10)+' à donner. Fais-le avant les combats : au-delà de 100 EV, elles ne marchent plus.'}
+ let m=!ready?'Chargement de tes notes…':done?'Entraînement terminé ! Kraknoix a tous ses EV.':full?'Kraknoix a atteint 510 EV, il ne peut plus en gagner.':!r?S[s].t+' : objectif atteint, passe à une autre stat.':S[s].t+' : encore '+q+' K.O. de '+f.t+'.';
+ if(ready&&ok&&r&&!full&&!done)m='Commence par '+Math.ceil((100-D.ev[s])/10)+' '+vv+(Math.ceil((100-D.ev[s])/10)>1?'s':'')+', puis '+Math.ceil((S[s].g-100)/g)+' K.O. de '+f.t+'.';
+ if(ready&&!done&&lv>=47)m+=' Attention, il approche du niveau 50.';$('todo').textContent=(ready?note:'')+m;
+ $('kt').textContent=f.t+' : +'+g+' EV'+(r?', encore '+q:'');
+ $('ko').disabled=$('k5').disabled=!ready||full||!r;$('un').disabled=!ready||!D.hist.length;
+ $('k5').disabled=$('k5').disabled||q<5;
+ for(const b of document.querySelectorAll('#oth button,#vb,#rz,#ls,#tl,.sel button,#stats button'))b.disabled=!ready;
+ $('a').textContent=T;$('b').textContent=D.ko;$('c').textContent='environ '+lv;$('d').textContent=D.ev.def+D.ev.spa+D.ev.spd}
+const take=o=>{D={...fresh(),...o,ev:{...fresh().ev,...o.ev},n:{...o.n},foe:{...fresh().foe,...o.foe},hist:[...(o.hist||[])]}};
+$('tl').onclick=()=>{const o=Object.assign({},D);delete o.hist;const u=location.href.split('#')[0]+'#c='+encodeURIComponent(JSON.stringify(o)),i=$('lien');i.value=u;i.hidden=false;
+ if(navigator.share)navigator.share({url:u}).catch(()=>{});else{i.focus();i.setSelectionRange(0,u.length);let ok=false;try{ok=document.execCommand('copy')}catch(e){}$('tl').textContent=ok?'Lien copié':'Copie le lien ci-dessous'}};
+// un lien ne passe que s'il contient des nombres plausibles
+function recu(){const m=/^#c=(.+)$/.exec(location.hash);if(!m)return null;history.replaceState(null,'',location.pathname);
+ try{const o=JSON.parse(decodeURIComponent(m[1])),e=fresh(),N=(v,x)=>{if(!Number.isInteger(v)||v<0||v>x)throw 0;return v};
+  for(const k in e.ev)e.ev[k]=N(o.ev[k],255);if(Object.values(e.ev).reduce((a,b)=>a+b,0)>510)throw 0;e.xp=N(o.xp,1059860);e.ko=N(o.ko,99999);
+  for(const k in F)if(o.n[k])e.n[k]=N(o.n[k],99999);e.macho=!!o.macho;e.swap=!!o.swap;if(S[o.stat])e.stat=o.stat;for(const k in S)if(F[o.foe[k]]&&F[o.foe[k]].s==k)e.foe[k]=o.foe[k];return e}catch(x){return 0}}
+function ouvre(){const o=recu();if(o){if(ready){snap();o.hist=D.hist}take(o);ready=true;note='Compteurs reçus. ';save()}else if(o===0){note='Lien illisible, rien n’a changé. ';draw()}}
+{let o=null;try{o=JSON.parse(localStorage.getItem('ev-kraknoix-1'))}catch(e){}take(o||DEPART);ready=true;save();ouvre();addEventListener('hashchange',ouvre)}
+}</script></body></html>
